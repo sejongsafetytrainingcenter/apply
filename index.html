@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>안전체험교육원 체험프로그램 신청</title>
+<style>
+body { font-family: Arial, sans-serif; background: #fafafa; text-align:center; margin:0; padding:0; }
+h1 { margin-top:20px; }
+
+#monthSelector { padding:4px 6px; font-size:14px; width:120px; margin-top:10px; }
+
+/* 달력 */
+#calendar { width: 90%; margin: 25px auto; display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+
+.day {
+  background: #ffffff;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  padding: 10px;
+  min-height: 90px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+}
+.day header { font-weight: bold; margin-bottom: 6px; font-size:14px; }
+
+.weekend { background: #f0f0f0 !important; color: #888; }
+.weekend .session { display:none; }
+.weekend::after { content: "주말"; margin-top: auto; font-size:12px; color:#b55; }
+
+.holiday { background: #ffe8e8 !important; border: 1px solid #ffb3b3 !important; }
+.holiday::after { content:"공휴일"; margin-top:auto; font-size:12px; color:#cc0000; }
+.holiday .session { display:none; }
+
+.session { border-top:1px solid #ccc; margin-top:4px; padding:4px; cursor:pointer; background:#f7f7f7; border-radius:4px; font-size:12px; position: relative; }
+.session:hover { background:#eaeaea; }
+.session.full { background:#555 !important; color:white; cursor:not-allowed; }
+
+/* 팝업 */
+#popup, #adminPopup {
+  position: fixed; top:50%; left:50%; transform:translate(-50%,-50%);
+  background:white; border:2px solid black; padding:20px; display:none; width:300px;
+}
+
+input, select { margin:5px 0; width:100%; padding:8px; }
+button { padding:6px 10px; margin-top:5px; }
+.adminBtn { font-size:12px; margin-left:5px; }
+
+/* 관리자 로그인 버튼 우측 하단 */
+#adminBtn { position:fixed; bottom:20px; right:20px; padding:6px 10px; z-index:1000; }
+#deleteBtn { background:#f55; color:white; }
+</style>
+</head>
+<body>
+
+<h1>안전체험교육원 체험프로그램 신청</h1>
+
+<select id="monthSelector"></select>
+<h2 id="currentMonth"></h2>
+
+<div id="calendar"></div>
+
+<!-- 신청/수정 팝업 -->
+<div id="popup">
+  <h3>신청정보 입력</h3>
+  <input id="school" placeholder="학교명">
+  <input id="grade" placeholder="학년">
+  <input id="classes" placeholder="학급 수">
+  <input id="students" placeholder="학생 수">
+  <button onclick="saveApplication()">저장</button>
+  <button id="deleteBtn" onclick="deleteApplication()" style="display:none;">삭제</button>
+  <button onclick="closePopup()">닫기</button>
+</div>
+
+<!-- 관리자 로그인 팝업 -->
+<div id="adminPopup">
+  <h3>관리자 모드</h3>
+  <input id="password" type="password" placeholder="비밀번호 입력">
+  <button onclick="loginAdmin()">확인</button>
+  <button onclick="closeAdminPopup()">닫기</button>
+</div>
+
+<!-- 관리자 로그인 버튼 -->
+<button id="adminBtn" onclick="showAdminLogin()">관리자 로그인</button>
+
+<script>
+const year = 2026;
+let selected = null;
+let admin = false;
+const PASSWORD = "0705";
+
+const holidays = [
+  "2026-1-1","2026-2-18","2026-2-19","2026-2-20","2026-3-1","2026-5-1","2026-5-5","2026-5-14",
+  "2026-6-6","2026-8-15","2026-9-24","2026-9-25","2026-9-26","2026-10-3","2026-10-9","2026-12-25"
+];
+
+window.addEventListener('load', () => {
+  setupMonthSelector();
+  renderCalendar(new Date(year,0));
+});
+
+function setupMonthSelector() {
+  const ms = document.getElementById("monthSelector");
+  for(let m=0;m<12;m++){
+    const opt = document.createElement("option");
+    opt.value = m; opt.textContent = `${m+1}월`;
+    ms.appendChild(opt);
+  }
+  ms.onchange = ()=> renderCalendar(new Date(year, ms.value));
+}
+
+function renderCalendar(date){
+  const month = date.getMonth();
+  document.getElementById("currentMonth").innerText = `${year}년 ${month+1}월`;
+  const start = new Date(year,month,1);
+  const end = new Date(year,month+1,0);
+  const calendar = document.getElementById("calendar");
+  calendar.innerHTML = "";
+  for(let i=0;i<start.getDay();i++) calendar.appendChild(document.createElement("div"));
+
+  for(let d=1;d<=end.getDate();d++){
+    const cell = document.createElement("div"); cell.className="day";
+    const dt = new Date(year,month,d);
+    const keyBase = `${year}-${month+1}-${d}`;
+
+    if(dt.getDay()===0 || dt.getDay()===6) cell.classList.add("weekend");
+    if(holidays.includes(keyBase)) cell.classList.add("holiday");
+
+    cell.innerHTML=`<header>${d}</header>`;
+    if(!cell.classList.contains("weekend") && !cell.classList.contains("holiday")){
+      ["오전","오후"].forEach(time=>{
+        const key = keyBase+"-"+time;
+        const btn = document.createElement("div");
+        btn.className="session"; 
+        const data = localStorage.getItem(key);
+        if(data){
+          const val = JSON.parse(data);
+          if(admin){
+            btn.innerText = `${time} - ${val.school} ${val.grade} ${val.classes}학급 ${val.students}명`;
+            btn.onclick = ()=> selectSession(key);
+          } else {
+            btn.innerText = "마감";
+            btn.classList.add("full");
+            btn.onclick = ()=> alert(`이미 신청된 프로그램입니다.\n학교: ${val.school}\n학년: ${val.grade}\n학급 수: ${val.classes}\n학생 수: ${val.students}`);
+          }
+        } else {
+          btn.innerText = time;
+          btn.onclick = ()=> selectSession(key);
+        }
+        cell.appendChild(btn);
+      });
+    }
+    calendar.appendChild(cell);
+  }
+}
+
+function selectSession(key){
+  selected = key;
+  const data = localStorage.getItem(key);
+  const deleteBtn = document.getElementById("deleteBtn");
+  
+  if(admin && data){
+    deleteBtn.style.display = "block";
+  } else {
+    deleteBtn.style.display = "none";
+  }
+
+  if(data){
+    const val = JSON.parse(data);
+    if(!admin){
+      alert(`이미 신청된 프로그램입니다.\n학교: ${val.school}\n학년: ${val.grade}\n학급 수: ${val.classes}\n학생 수: ${val.students}`);
+      return;
+    }
+    document.getElementById("school").value = val.school;
+    document.getElementById("grade").value = val.grade;
+    document.getElementById("classes").value = val.classes;
+    document.getElementById("students").value = val.students;
+  } else {
+    document.getElementById("school").value = "";
+    document.getElementById("grade").value = "";
+    document.getElementById("classes").value = "";
+    document.getElementById("students").value = "";
+  }
+
+  document.getElementById("popup").style.display = "block";
+}
+
+function saveApplication(){
+  if(!selected) return;
+  const data = {
+    school: document.getElementById("school").value || "",
+    grade: document.getElementById("grade").value || "",
+    classes: parseInt(document.getElementById("classes").value) || 0,
+    students: parseInt(document.getElementById("students").value) || 0
+  };
+  localStorage.setItem(selected,JSON.stringify(data));
+  closePopup();
+  const monthIndex = parseInt(selected.split("-")[1],10) - 1;
+  renderCalendar(new Date(year, monthIndex, 1));
+}
+
+function deleteApplication(){
+  if(!selected) return;
+  if(confirm("정말 이 신청을 삭제하시겠습니까?")){
+    localStorage.removeItem(selected);
+    closePopup();
+    const monthIndex = parseInt(selected.split("-")[1],10) - 1;
+    renderCalendar(new Date(year, monthIndex, 1));
+  }
+}
+
+function closePopup(){ document.getElementById("popup").style.display="none"; }
+
+function showAdminLogin(){ document.getElementById("adminPopup").style.display="block"; }
+function closeAdminPopup(){ document.getElementById("adminPopup").style.display="none"; }
+
+function loginAdmin(){
+  const pw = document.getElementById("password").value;
+  if(pw===PASSWORD){
+    admin=true;
+    alert("관리자 로그인 성공");
+    renderCalendar(new Date(year,0));
+    closeAdminPopup();
+  } else alert("비밀번호가 틀렸습니다");
+}
+</script>
+</body>
+</html>
